@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Flying Bird</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #fff; overflow: hidden; }
+  body.running { cursor: none; }
+  #start { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 16px 40px; font-size: 24px; border: none; border-radius: 10px; background: #f4b400; color: #222; cursor: pointer; z-index: 10; }
+  #score { position: absolute; top: 16px; right: 24px; font: bold 28px sans-serif; color: #222; z-index: 10; }
+  .shoe { position: absolute; font-size: 40px; line-height: 1; pointer-events: none; transform: translate(-50%, -50%); z-index: 5; }
+  #gameover { display: none; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font: bold 64px sans-serif; color: #c00; z-index: 20; text-align: center; }
+  body.event { background: #999; }
+  #eventname { position: absolute; top: 52px; right: 24px; font: bold 22px sans-serif; color: #222; z-index: 10; }
+  .hail { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #e8f4ff; border: 1px solid #678; transform: translate(-50%, -50%); pointer-events: none; z-index: 5; }
+  #tornado { display: none; position: absolute; bottom: 0; background: linear-gradient(90deg, #555, #888, #444); clip-path: polygon(0 0, 100% 0, 60% 100%, 40% 100%); opacity: 0.85; pointer-events: none; z-index: 4; }
+  .zone { display: none; position: absolute; top: 0; height: 100%; width: 80px; background: rgba(255, 230, 0, 0.35); pointer-events: none; z-index: 3; }
+  .zone.flash { background: rgba(255, 255, 160, 0.95); }
+  .drop { position: absolute; width: 2px; height: 18px; background: #1e6fd9; pointer-events: none; z-index: 2; }
+  #start:hover { background: #e09a00; }
+  #immortal { position: absolute; left: 50%; top: calc(50% + 70px); transform: translate(-50%, -50%); padding: 16px 40px; font-size: 24px; border: none; border-radius: 10px; background: #1e6fd9; color: #fff; cursor: pointer; z-index: 10; }
+  #immortal:hover { background: #1557b0; }
+  #bird { position: absolute; width: 60px; height: 50px; transform: translate(-50%, -50%); pointer-events: none; }
+  .wing { transform-origin: 28px 24px; animation: flap 0.25s ease-in-out infinite alternate; }
+  @keyframes flap { from { transform: rotate(-25deg); } to { transform: rotate(20deg); } }
+</style>
+</head>
+<body>
+<div id="score">Punkte: 0</div>
+<div id="eventname"></div>
+<div id="tornado"></div>
+<div class="zone"></div>
+<div class="zone"></div>
+<div id="gameover">Game Over</div>
+<button id="start">Start</button>
+<button id="immortal">Unsterblich</button>
+<svg id="bird" viewBox="0 0 60 50">
+  <ellipse cx="28" cy="28" rx="18" ry="13" fill="#f4b400"/>
+  <circle cx="42" cy="20" r="9" fill="#f4b400"/>
+  <circle cx="45" cy="18" r="2" fill="#222"/>
+  <polygon points="50,20 58,22 50,24" fill="#e65100"/>
+  <polygon points="10,26 2,20 4,32" fill="#e09a00"/>
+  <ellipse class="wing" cx="24" cy="20" rx="12" ry="6" fill="#e09a00"/>
+</svg>
+<script>
+  const bird = document.getElementById('bird');
+  let x = innerWidth / 2, y = innerHeight / 2, tx = x, ty = y, dir = 1;
+  addEventListener('keydown', e => { if (e.key === 't' && running && !gameOver) { score = event ? eventEnd - 1 : Math.floor(score / 100) * 100 + 99; tick(); } });
+  addEventListener('mousemove', e => { tx = e.clientX; ty = e.clientY; });
+  const streaks = [];
+  for (let i = 0; i < 15; i++) {
+    const s = document.createElement('div');
+    s.style.cssText = 'position:absolute;height:2px;background:#000;pointer-events:none;';
+    document.body.insertBefore(s, bird);
+    const st = { el: s };
+    resetStreak(st, Math.random() * innerWidth);
+    streaks.push(st);
+  }
+  function resetStreak(st, startX) {
+    st.len = 40 + Math.random() * 120;
+    st.x = startX ?? innerWidth + Math.random() * 200;
+    st.y = Math.random() * innerHeight;
+    st.speed = 6 + Math.random() * 10;
+    st.el.style.width = st.len + 'px';
+    st.el.style.top = st.y + 'px';
+    st.el.style.opacity = 0.3 + Math.random() * 0.5;
+  }
+  bird.style.left = x + 'px';
+  bird.style.top = (y + 80) + 'px';
+  for (const st of streaks) st.el.style.left = st.x + 'px';
+  let running = false, score = 0, scoreTimer, gameOver = false;
+  const shoes = [];
+  function spawnShoe() {
+    const el = document.createElement('div');
+    el.className = 'shoe'; el.textContent = '👟';
+    document.body.appendChild(el);
+    shoes.push({ el, x: innerWidth + 40, y: 30 + Math.random() * (innerHeight - 60), speed: 18 + Math.random() * 8 });
+  }
+  let nextShoe = 0, cupsOn = false, nextCup = 0, eventsDone = 0, nextUmb = 0;
+  let nextPlane = 0;
+  function spawnPlane() {
+    const el = document.createElement('div');
+    el.className = 'shoe'; el.textContent = '✈️'; el.style.fontSize = '90px';
+    document.body.appendChild(el);
+    shoes.push({ el, x: -80, y: 50 + Math.random() * (innerHeight - 100), speed: -(18 + Math.random() * 8), hw: 65, hh: 50 });
+  }
+  function spawnUmbrella() {
+    const el = document.createElement('div');
+    el.className = 'shoe'; el.textContent = '☂️'; el.style.fontSize = '80px';
+    document.body.appendChild(el);
+    shoes.push({ el, x: innerWidth + 60, y: 50 + Math.random() * (innerHeight - 100), speed: 9 + Math.random() * 4, hw: 60, hh: 55 });
+  }
+  function spawnCup() {
+    const el = document.createElement('div');
+    el.className = 'shoe'; el.textContent = '🪨';
+    document.body.appendChild(el);
+    shoes.push({ el, x: innerWidth + 40, y: 30 + Math.random() * (innerHeight - 60), speed: 9 + Math.random() * 4 });
+  }
+  const EVENTS = ['Regen', 'Hagel', 'Tornado', 'Sturm', 'Gewitter'];
+  let event = null, eventEnd = 0, hail = [], nextHail = 0, drops = [];
+  const tornadoEl = document.getElementById('tornado'), zoneEls = document.querySelectorAll('.zone');
+  let tor = null, zone = null;
+  function startEvent() {
+    event = EVENTS[Math.floor(Math.random() * EVENTS.length)];
+    eventEnd = score + 20;
+    document.body.classList.add('event');
+    document.getElementById('eventname').textContent = event + '!';
+    if (event === 'Tornado') spawnTornado();
+    if (event === 'Gewitter') markZone();
+  }
+  function stopEvent() {
+    event = null;
+    document.body.classList.remove('event');
+    document.getElementById('eventname').textContent = '';
+    for (const h of hail) h.el.remove();
+    for (const d of drops) d.el.remove();
+    drops = [];
+    hail = []; tor = null; tornadoEl.style.display = 'none';
+    clearTimeout(zone && zone.timer); zone = null; zoneEls.forEach(z => { z.style.display = 'none'; z.classList.remove('flash'); });
+  }
+  function spawnTornado() {
+    const h = innerHeight * 0.75, w = h * 0.4;
+    tor = { x: innerWidth + w / 2, w, h };
+    tornadoEl.style.width = w + 'px'; tornadoEl.style.height = h + 'px';
+    tornadoEl.style.display = 'block';
+  }
+  function markZone() {
+    const a = 40 + Math.random() * (innerWidth - 80);
+    let b; do { b = 40 + Math.random() * (innerWidth - 80); } while (Math.abs(a - b) < 120);
+    zone = { xs: [a, b] };
+    zoneEls.forEach((z, k) => { z.style.left = (zone.xs[k] - 40) + 'px'; z.classList.remove('flash'); z.style.display = 'block'; });
+    zone.timer = setTimeout(() => {
+      if (event !== 'Gewitter' || gameOver) return;
+      zoneEls.forEach(z => z.classList.add('flash'));
+      if (zone.xs.some(zx => Math.abs(x - zx) < 40 + 15)) { if (endGame()) return; }
+      zone.timer = setTimeout(() => { if (event === 'Gewitter' && !gameOver) markZone(); }, 300);
+    }, 3000);
+  }
+  function tick() {
+    document.getElementById('score').textContent = 'Punkte: ' + (++score) + (immortal ? ' (unsterblich)' : '');
+    if (event && score >= eventEnd) { stopEvent(); cupsOn = true; eventsDone++; }
+    else if (!event && score % 100 === 0) startEvent();
+  }
+  let immortal = false;
+  function endGame() {
+    if (immortal) return false;
+    gameOver = true; clearInterval(scoreTimer);
+    document.body.classList.remove('running');
+    const go = document.getElementById('gameover');
+    go.innerHTML = 'Game Over<br><span style="font-size:28px;color:#222">Punkte: ' + score + '</span><br><button id="restart" style="margin-top:20px;padding:16px 40px;font-size:24px;border:none;border-radius:10px;background:#f4b400;color:#222;cursor:pointer">Start</button>';
+    document.getElementById('restart').onclick = restart;
+    go.style.display = 'block';
+    return true;
+  }
+  document.getElementById('immortal').addEventListener('click', e => {
+    immortal = true;
+    document.getElementById('score').textContent = 'Punkte: 0 (unsterblich)';
+    document.getElementById('start').click();
+    tx = e.clientX; ty = e.clientY;
+  });
+  document.getElementById('start').addEventListener('click', e => {
+    document.getElementById('start').remove(); document.getElementById('immortal').remove(); document.body.classList.add('running'); running = true;
+    tx = e.clientX; ty = e.clientY; loop();
+    scoreTimer = setInterval(tick, 1000);
+  });
+  function restart(e) {
+    for (const sh of shoes) sh.el.remove();
+    stopEvent();
+    shoes.length = 0; nextShoe = 0; cupsOn = false; nextCup = 0; eventsDone = 0; nextUmb = 0; nextPlane = 0; score = 0; gameOver = false;
+    document.getElementById('score').textContent = 'Punkte: 0';
+    document.getElementById('gameover').style.display = 'none';
+    document.body.classList.add('running');
+    tx = e.clientX; ty = e.clientY;
+    scoreTimer = setInterval(tick, 1000);
+    loop();
+  }
+  function loop() {
+    if (gameOver) return;
+    if (eventsDone >= 3 && --nextPlane <= 0) { spawnPlane(); nextPlane = 120 + Math.random() * 120; }
+    if (eventsDone >= 2 && --nextUmb <= 0) { spawnUmbrella(); nextUmb = 90 + Math.random() * 90; }
+    if (cupsOn && --nextCup <= 0) { spawnCup(); nextCup = 60 + Math.random() * 60; }
+    if (--nextShoe <= 0) { spawnShoe(); nextShoe = 40 + Math.random() * 50; }
+    for (let i = shoes.length - 1; i >= 0; i--) {
+      const sh = shoes[i];
+      sh.x -= sh.speed;
+      sh.el.style.left = sh.x + 'px'; sh.el.style.top = sh.y + 'px';
+      if (sh.x < -100 || sh.x > innerWidth + 100) { sh.el.remove(); shoes.splice(i, 1); continue; }
+      if (Math.abs(sh.x - x) < (sh.hw || 38) && Math.abs(sh.y - y) < (sh.hh || 32)) {
+        if (endGame()) return;
+      }
+    }
+    if (event === 'Regen') {
+      for (let k = 0; k < 3; k++) {
+        const el = document.createElement('div'); el.className = 'drop';
+        document.body.appendChild(el);
+        drops.push({ el, x: Math.random() * innerWidth, y: -20, speed: 14 + Math.random() * 6 });
+      }
+      for (let i = drops.length - 1; i >= 0; i--) {
+        const d = drops[i];
+        d.y += d.speed;
+        if (d.y > innerHeight) { d.el.remove(); drops.splice(i, 1); continue; }
+        d.el.style.left = d.x + 'px'; d.el.style.top = d.y + 'px';
+      }
+    }
+    if (event === 'Hagel') {
+      if (--nextHail <= 0) {
+        const el = document.createElement('div'); el.className = 'hail';
+        document.body.appendChild(el);
+        hail.push({ el, x: Math.random() * innerWidth, y: -10, speed: 9 + Math.random() * 4 });
+        nextHail = 12 + Math.random() * 15;
+      }
+      for (let i = hail.length - 1; i >= 0; i--) {
+        const h = hail[i];
+        h.y += h.speed;
+        h.el.style.left = h.x + 'px'; h.el.style.top = h.y + 'px';
+        if (h.y > innerHeight + 20) { h.el.remove(); hail.splice(i, 1); continue; }
+        if (Math.abs(h.x - x) < 30 && Math.abs(h.y - y) < 26) { if (endGame()) return; }
+      }
+    }
+    if (event === 'Tornado' && tor) {
+      tor.x -= 5.5;
+      if (tor.x < -tor.w / 2) spawnTornado();
+      tornadoEl.style.left = (tor.x - tor.w / 2) + 'px';
+      const top = innerHeight - tor.h;
+      if (y > top) {
+        const half = tor.w / 2 * (1 - 0.8 * (y - top) / tor.h);
+        if (Math.abs(x - tor.x) < half + 20) { if (endGame()) return; }
+      }
+    }
+    const windMul = event === 'Tornado' || event === 'Sturm' ? 2.5 : 1;
+    for (const st of streaks) {
+      st.x -= st.speed * windMul;
+      if (st.x + st.len < 0) resetStreak(st);
+      st.el.style.left = st.x + 'px';
+    }
+    const dx = tx - x;
+    const speed = event === 'Regen' ? 0.06 : 0.12;
+    x += dx * speed; y += (ty - y) * speed;
+    if (event === 'Sturm') x = Math.max(20, x - 12);
+    if (Math.abs(dx) > 1) dir = dx > 0 ? 1 : -1;
+    bird.style.left = x + 'px';
+    bird.style.top = y + 'px';
+    bird.style.transform = `translate(-50%, -50%) scaleX(${dir})`;
+    requestAnimationFrame(loop);
+  }
+</script>
+</body>
+</html>
