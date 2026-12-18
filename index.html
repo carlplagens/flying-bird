@@ -17,6 +17,7 @@
   .zone { display: none; position: absolute; top: 0; height: 100%; width: 80px; background: rgba(255, 230, 0, 0.35); pointer-events: none; z-index: 3; }
   .zone.flash { background: rgba(255, 255, 160, 0.95); }
   .drop { position: absolute; width: 2px; height: 18px; background: #1e6fd9; pointer-events: none; z-index: 2; }
+  #nest { display: none; position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); font-size: 110px; line-height: 1; pointer-events: none; z-index: 1; }
   #start:hover { background: #e09a00; }
   #immortal { position: absolute; left: 50%; top: calc(50% + 70px); transform: translate(-50%, -50%); padding: 16px 40px; font-size: 24px; border: none; border-radius: 10px; background: #1e6fd9; color: #fff; cursor: pointer; z-index: 10; }
   #immortal:hover { background: #1557b0; }
@@ -31,6 +32,7 @@
 <div id="tornado"></div>
 <div class="zone"></div>
 <div class="zone"></div>
+<div id="nest">🪹</div>
 <div id="gameover">Game Over</div>
 <button id="start">Start</button>
 <button id="immortal">Unsterblich</button>
@@ -45,7 +47,7 @@
 <script>
   const bird = document.getElementById('bird');
   let x = innerWidth / 2, y = innerHeight / 2, tx = x, ty = y, dir = 1;
-  addEventListener('keydown', e => { if (e.key === 't' && running && !gameOver) { score = event ? eventEnd - 1 : Math.floor(score / 100) * 100 + 99; tick(); } });
+  addEventListener('keydown', e => { if (e.key === 't' && running && !gameOver && !won) { score = event ? eventEnd - 1 : Math.floor(score / 100) * 100 + 99; tick(); } });
   addEventListener('mousemove', e => { tx = e.clientX; ty = e.clientY; });
   const streaks = [];
   for (let i = 0; i < 15; i++) {
@@ -77,6 +79,12 @@
     shoes.push({ el, x: innerWidth + 40, y: 30 + Math.random() * (innerHeight - 60), speed: 18 + Math.random() * 8 });
   }
   let nextShoe = 0, cupsOn = false, nextCup = 0, eventsDone = 0, nextUmb = 0;
+  function spawnUmbrella() {
+    const el = document.createElement('div');
+    el.className = 'shoe'; el.textContent = '☂️'; el.style.fontSize = '80px';
+    document.body.appendChild(el);
+    shoes.push({ el, x: innerWidth + 60, y: 50 + Math.random() * (innerHeight - 100), speed: 9 + Math.random() * 4, hw: 60, hh: 55 });
+  }
   let nextPlane = 0;
   function spawnPlane() {
     const el = document.createElement('div');
@@ -84,32 +92,52 @@
     document.body.appendChild(el);
     shoes.push({ el, x: -80, y: 50 + Math.random() * (innerHeight - 100), speed: -(18 + Math.random() * 8), hw: 65, hh: 50 });
   }
-  function spawnUmbrella() {
-    const el = document.createElement('div');
-    el.className = 'shoe'; el.textContent = '☂️'; el.style.fontSize = '80px';
-    document.body.appendChild(el);
-    shoes.push({ el, x: innerWidth + 60, y: 50 + Math.random() * (innerHeight - 100), speed: 9 + Math.random() * 4, hw: 60, hh: 55 });
-  }
   function spawnCup() {
     const el = document.createElement('div');
     el.className = 'shoe'; el.textContent = '🪨';
     document.body.appendChild(el);
     shoes.push({ el, x: innerWidth + 40, y: 30 + Math.random() * (innerHeight - 60), speed: 9 + Math.random() * 4 });
   }
-  const EVENTS = ['Regen', 'Hagel', 'Tornado', 'Sturm', 'Gewitter'];
-  let event = null, eventEnd = 0, hail = [], nextHail = 0, drops = [];
+  const POWERUPS = [{ type: 'star', icon: '⭐' }, { type: 'feather', icon: '🪶' }, { type: 'coin', icon: '💰' }];
+  let powerups = [], nextPower = 0, starUntil = 0, featherUntil = 0, shield = false, graceUntil = 0;
+  function spawnPowerup() {
+    const p = POWERUPS[Math.floor(Math.random() * POWERUPS.length)];
+    const el = document.createElement('div');
+    el.className = 'shoe'; el.textContent = p.icon; el.style.fontSize = '44px';
+    document.body.appendChild(el);
+    powerups.push({ el, type: p.type, x: innerWidth + 40, y: 40 + Math.random() * (innerHeight - 80), speed: 6 + Math.random() * 3 });
+  }
+  function collect(type) {
+    if (type === 'star') starUntil = score + 25;
+    if (type === 'feather') featherUntil = score + 25;
+    if (type === 'coin') shield = true;
+    updateScore();
+  }
+  function updateScore() {
+    const st = [];
+    if (immortal) st.push('unsterblich');
+    if (score < starUntil) st.push('⭐ ' + (starUntil - score));
+    if (score < featherUntil) st.push('🪶 ' + (featherUntil - score));
+    if (shield) st.push('💰');
+    document.getElementById('score').textContent = 'Punkte: ' + score + (st.length ? ' (' + st.join(', ') + ')' : '');
+  }
+  const EVENTS = ['Regen', 'Hagel', 'Tornado', 'Flugzeuge', 'Gewitter'];
+  let events = [], event = null, eventEnd = 0, hail = [], nextHail = 0, drops = [];
   const tornadoEl = document.getElementById('tornado'), zoneEls = document.querySelectorAll('.zone');
   let tor = null, zone = null;
+  function has(e) { return events.includes(e); }
   function startEvent() {
-    event = EVENTS[Math.floor(Math.random() * EVENTS.length)];
+    const n = Math.min(EVENTS.length, Math.max(1, Math.floor(score / 100) - 4));
+    events = [...EVENTS].sort(() => Math.random() - 0.5).slice(0, n);
+    event = events.join(' + ');
     eventEnd = score + 20;
     document.body.classList.add('event');
     document.getElementById('eventname').textContent = event + '!';
-    if (event === 'Tornado') spawnTornado();
-    if (event === 'Gewitter') markZone();
+    if (has('Tornado')) spawnTornado();
+    if (has('Gewitter')) markZone();
   }
   function stopEvent() {
-    event = null;
+    event = null; events = [];
     document.body.classList.remove('event');
     document.getElementById('eventname').textContent = '';
     for (const h of hail) h.el.remove();
@@ -130,20 +158,22 @@
     zone = { xs: [a, b] };
     zoneEls.forEach((z, k) => { z.style.left = (zone.xs[k] - 40) + 'px'; z.classList.remove('flash'); z.style.display = 'block'; });
     zone.timer = setTimeout(() => {
-      if (event !== 'Gewitter' || gameOver) return;
+      if (!has('Gewitter') || gameOver) return;
       zoneEls.forEach(z => z.classList.add('flash'));
       if (zone.xs.some(zx => Math.abs(x - zx) < 40 + 15)) { if (endGame()) return; }
-      zone.timer = setTimeout(() => { if (event === 'Gewitter' && !gameOver) markZone(); }, 300);
+      zone.timer = setTimeout(() => { if (has('Gewitter') && !gameOver) markZone(); }, 300);
     }, 3000);
   }
   function tick() {
-    document.getElementById('score').textContent = 'Punkte: ' + (++score) + (immortal ? ' (unsterblich)' : '');
+    ++score; updateScore();
+    if (score >= 1000) { win(); return; }
     if (event && score >= eventEnd) { stopEvent(); cupsOn = true; eventsDone++; }
     else if (!event && score % 100 === 0) startEvent();
   }
   let immortal = false;
   function endGame() {
-    if (immortal) return false;
+    if (immortal || score < starUntil || performance.now() < graceUntil) return false;
+    if (shield) { shield = false; graceUntil = performance.now() + 1500; updateScore(); return false; }
     gameOver = true; clearInterval(scoreTimer);
     document.body.classList.remove('running');
     const go = document.getElementById('gameover');
@@ -161,25 +191,57 @@
   document.getElementById('start').addEventListener('click', e => {
     document.getElementById('start').remove(); document.getElementById('immortal').remove(); document.body.classList.add('running'); running = true;
     tx = e.clientX; ty = e.clientY; loop();
-    scoreTimer = setInterval(tick, 1000);
+    scoreTimer = setInterval(tick, 1000 / 9);
   });
-  function restart(e) {
+  let won = false, nestX = 0, nestY = 0;
+  function win() {
+    won = true; clearInterval(scoreTimer); stopEvent();
     for (const sh of shoes) sh.el.remove();
+    for (const p of powerups) p.el.remove();
+    shoes.length = 0; powerups = []; starUntil = 0; featherUntil = 0;
+    document.body.classList.remove('running');
+    const nest = document.getElementById('nest');
+    nest.style.display = 'block';
+    const r = nest.getBoundingClientRect();
+    nestX = r.left + r.width / 2; nestY = r.top + r.height * 0.35;
+  }
+  function landed() {
+    gameOver = true;
+    const go = document.getElementById('gameover');
+    go.innerHTML = '<span style="color:#2e7d32">Geschafft!</span><br><span style="font-size:28px;color:#222">Der Vogel ist im Nest gelandet – Punkte: ' + score + '</span><br><button id="restart" style="margin-top:20px;padding:16px 40px;font-size:24px;border:none;border-radius:10px;background:#f4b400;color:#222;cursor:pointer">Nochmal</button>';
+    document.getElementById('restart').onclick = restart;
+    go.style.top = '35%';
+    go.style.display = 'block';
+  }
+  function restart(e) {
+    won = false; document.getElementById('nest').style.display = 'none'; document.getElementById('gameover').style.top = '';
+    for (const sh of shoes) sh.el.remove();
+    for (const p of powerups) p.el.remove();
+    powerups = []; nextPower = 0; starUntil = 0; featherUntil = 0; shield = false; graceUntil = 0;
     stopEvent();
-    shoes.length = 0; nextShoe = 0; cupsOn = false; nextCup = 0; eventsDone = 0; nextUmb = 0; nextPlane = 0; score = 0; gameOver = false;
+    shoes.length = 0; nextShoe = 0; cupsOn = false; nextCup = 0; eventsDone = 0; nextUmb = 0; score = 0; gameOver = false;
     document.getElementById('score').textContent = 'Punkte: 0';
     document.getElementById('gameover').style.display = 'none';
     document.body.classList.add('running');
     tx = e.clientX; ty = e.clientY;
-    scoreTimer = setInterval(tick, 1000);
+    scoreTimer = setInterval(tick, 1000 / 9);
     loop();
   }
   function loop() {
     if (gameOver) return;
-    if (eventsDone >= 3 && --nextPlane <= 0) { spawnPlane(); nextPlane = 120 + Math.random() * 120; }
-    if (eventsDone >= 2 && --nextUmb <= 0) { spawnUmbrella(); nextUmb = 90 + Math.random() * 90; }
-    if (cupsOn && --nextCup <= 0) { spawnCup(); nextCup = 60 + Math.random() * 60; }
-    if (--nextShoe <= 0) { spawnShoe(); nextShoe = 40 + Math.random() * 50; }
+    if (won) { tx = nestX; ty = nestY; if (Math.hypot(nestX - x, nestY - y) < 3) { x = nestX; y = nestY; bird.style.left = x + 'px'; bird.style.top = y + 'px'; landed(); return; } }
+    if (!won && eventsDone >= 4 && --nextPower <= 0) { spawnPowerup(); nextPower = 120 + Math.random() * 120; }
+    for (let i = powerups.length - 1; i >= 0; i--) {
+      const p = powerups[i];
+      p.x -= p.speed;
+      p.el.style.left = p.x + 'px'; p.el.style.top = p.y + 'px';
+      if (p.x < -100) { p.el.remove(); powerups.splice(i, 1); continue; }
+      if (Math.abs(p.x - x) < 40 && Math.abs(p.y - y) < 35) { p.el.remove(); powerups.splice(i, 1); collect(p.type); }
+    }
+    if (!won && eventsDone >= 2 && --nextUmb <= 0) { spawnUmbrella(); nextUmb = 90 + Math.random() * 90; }
+    if (!won && cupsOn && --nextCup <= 0) { spawnCup(); nextCup = 60 + Math.random() * 60; }
+    if (!won && has('Flugzeuge') && --nextPlane <= 0) { spawnPlane(); nextPlane = 25 + Math.random() * 25; }
+    if (!won && --nextShoe <= 0) { spawnShoe(); nextShoe = 40 + Math.random() * 50; }
     for (let i = shoes.length - 1; i >= 0; i--) {
       const sh = shoes[i];
       sh.x -= sh.speed;
@@ -189,7 +251,7 @@
         if (endGame()) return;
       }
     }
-    if (event === 'Regen') {
+    if (has('Regen')) {
       for (let k = 0; k < 3; k++) {
         const el = document.createElement('div'); el.className = 'drop';
         document.body.appendChild(el);
@@ -202,7 +264,7 @@
         d.el.style.left = d.x + 'px'; d.el.style.top = d.y + 'px';
       }
     }
-    if (event === 'Hagel') {
+    if (has('Hagel')) {
       if (--nextHail <= 0) {
         const el = document.createElement('div'); el.className = 'hail';
         document.body.appendChild(el);
@@ -217,7 +279,7 @@
         if (Math.abs(h.x - x) < 30 && Math.abs(h.y - y) < 26) { if (endGame()) return; }
       }
     }
-    if (event === 'Tornado' && tor) {
+    if (has('Tornado') && tor) {
       tor.x -= 5.5;
       if (tor.x < -tor.w / 2) spawnTornado();
       tornadoEl.style.left = (tor.x - tor.w / 2) + 'px';
@@ -227,20 +289,21 @@
         if (Math.abs(x - tor.x) < half + 20) { if (endGame()) return; }
       }
     }
-    const windMul = event === 'Tornado' || event === 'Sturm' ? 2.5 : 1;
+    const windMul = has('Tornado') ? 2.5 : 1;
     for (const st of streaks) {
       st.x -= st.speed * windMul;
       if (st.x + st.len < 0) resetStreak(st);
       st.el.style.left = st.x + 'px';
     }
     const dx = tx - x;
-    const speed = event === 'Regen' ? 0.06 : 0.12;
+    const speed = (has('Regen') ? 0.03 : 0.12) * (score < featherUntil ? 2 : 1);
     x += dx * speed; y += (ty - y) * speed;
-    if (event === 'Sturm') x = Math.max(20, x - 12);
     if (Math.abs(dx) > 1) dir = dx > 0 ? 1 : -1;
     bird.style.left = x + 'px';
     bird.style.top = y + 'px';
     bird.style.transform = `translate(-50%, -50%) scaleX(${dir})`;
+    bird.style.opacity = performance.now() < graceUntil ? 0.4 : 1;
+    bird.style.filter = score < starUntil ? 'drop-shadow(0 0 8px gold)' : '';
     requestAnimationFrame(loop);
   }
 </script>
